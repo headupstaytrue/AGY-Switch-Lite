@@ -1,0 +1,61 @@
+# AGY Switch Lite
+
+在 macOS 菜单栏查看 Antigravity 的剩余额度、订阅等级和本机 Token 用量。可为账号添加备注，并通过官方 CLI 发起账号切换。本项目由社区独立维护，与 Google 无隶属关系。
+
+**切换前请保存工作。** 确认切换后，程序会先退出当前 Antigravity 账号，再打开浏览器，由你选择 Google 账号。取消登录不会自动恢复原会话。应用按 CLI 返回的实际账号显示结果，桌面端可能需要重启才能同步。
+
+<p align="center">
+  <img src="gauges.png" width="300" alt="菜单栏图标在深浅背景下的不同额度状态"><br>
+  <img src="preview.png" width="390" alt="账号面板，显示每周和五小时额度、订阅与 Token 统计">
+</p>
+
+预览图使用模拟账号、位置和用量数据。
+
+## 从源码运行
+
+需要 Apple 芯片、macOS 14 或更高版本，以及带有 Swift 编译器的 Xcode Command Line Tools。请单独安装 [Antigravity 官方 CLI](https://antigravity.google/download/)。构建和模拟测试无需登录，也不需要安装 CLI。
+
+在源码目录执行以下命令。
+
+```sh
+bash build.sh test
+bash build.sh
+open "build/AGY Switch Lite.app"
+```
+
+测试使用模拟账号，预览图保存在 build 目录。构建脚本仅做本地临时签名，不安装到“应用程序”，不会覆盖已有应用。再次构建前请先移走 build 中的旧应用。运行时从 ~/.local/bin、/opt/homebrew/bin 和 /usr/local/bin 查找 agy 或 antigravity，并校验签名。CLI 签名或输出格式改变时，部分功能可能不可用。
+
+## 如何读数
+
+- 左弧表示每周额度，右弧表示 5 小时额度。默认显示 Gemini，可在菜单中切换到 Claude/GPT。底部短弧始终显示 Claude/GPT 两种额度中较低的一项。
+- 剩余量低于 20% 显示红色，20% 至不足 50% 显示橙色，达到 50% 显示绿色。灰色表示数据缺失。重置时间过后，蓝色虚线表示预计恢复至 100%。实际余额以重新查询为准。
+- 只查询当前账号，其他账号显示上次记录。悬停额度行可以查看北京时间。30 秒内重新打开面板会复用当前账号的近期读数，可手动刷新。AGY 桌面端运行时默认约每 5 分钟更新额度，可在菜单中关闭。
+- Token 数量按北京时间统计。输入与输出相加，缓存读取单列。账号归属按本机登录时段估算，外部切换或并行会话可能造成偏差。未匹配的记录显示为“未归属”。
+
+## 数据与权限
+
+| 功能 | 数据流向 |
+| --- | --- |
+| 登录、订阅与额度 | 由官方 CLI 处理身份验证和服务请求。订阅查询用临时 statusLine 命令提取邮箱和套餐名。临时文件位于权限为 0700 的目录，正常返回时清理。 |
+| 本机记录 | UserDefaults 保存完整邮箱、备注、订阅、额度、时间及用邮箱哈希标记的登录时段。界面遮挡邮箱，磁盘记录未做应用层加密。移除非当前账号同时移除其时段关联。 |
+| Token 统计 | 读取 ~/.gemini 下面 antigravity 和 antigravity-cli 的 brain 目录中的 transcript.jsonl 或 transcript_full.jsonl。读取的文件可能包含对话，统计模块只提取时间和计数，缓存在内存中，不上传日志，也不删除原文件。 |
+| IP 位置，默认关闭 | 开启后向 https://ipinfo.io/json 发起查询。服务方会看到出口 IP，应用不附带账号信息。网络分流时结果可能与 AGY 的出口不同。 |
+| Chrome 自动关页，默认关闭 | 开启后通过 lsof 识别登录进程的监听端口，登录成功约 3 秒后用 AppleScript 查找唯一匹配的本地回调标签页。需要 Chrome 自动化权限。匹配依据包括端口、路径和参数名，程序不验证 OAuth state 的值。 |
+
+应用不内置 CLI 或反向代理，不保存登录密码和 OAuth 令牌。CLI 的凭据管理、网络行为和服务规则由提供方决定。使用前请确认账号及组织允许相应操作。
+
+报告问题时请使用模拟数据，勿上传真实账号截图、登录回调地址、偏好设置或对话日志。
+
+## 致谢
+
+感谢以下项目的作者和贡献者，他们的作品给了 AGY Switch Lite 很多灵感。
+
+- [lbjlaq / Antigravity Manager](https://github.com/lbjlaq/Antigravity-Manager) 让我开始思考，怎样把多账号管理和额度查看做成一个轻量的本机工具。
+- [missuo / agyx](https://github.com/missuo/agyx) 启发了菜单栏弹窗的布局，以及用账号卡片并排展示额度和恢复时间的方式。
+- [lingyired / Status Trio](https://github.com/lingyired/status-trio) 启发了三段圆弧的设计，让一个菜单栏图标就能显示三项额度。
+
+也感谢 [OpenAI Codex](https://openai.com/codex/) 陪我从第一版原型一路做到开源，参与了 Swift 开发、界面调整、测试和性能排查，还帮我找到了让 CPU 占用接近 100% 的图标重绘问题。
+
+## 许可证
+
+本仓库源码采用 [MIT 许可证](LICENSE)。许可范围不包括单独安装的官方 CLI 或第三方商标。
