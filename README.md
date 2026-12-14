@@ -11,6 +11,14 @@
 
 预览图使用模拟账号、位置和用量数据。
 
+## 使用范围与免责声明
+
+AGY Switch Lite 仅用于辅助管理你本人拥有或获授权使用的 Antigravity 账号。除账号切换、备注、额度与用量查看等配套功能外，本项目不提供其他服务，不代理或转发模型请求，也不会增加额度、解锁付费功能或改变订阅权益。
+
+**严禁利用本软件、基于本软件开发的工具或修改版本，违反 Google 对相关服务的使用要求。** 不得通过轮换账号规避配额或频率限制，不得绕过访问控制、滥用订阅权益或未经授权使用他人账号。请遵守适用于你的 [Google 服务条款](https://policies.google.com/terms?hl=zh-CN)、[Antigravity 附加服务条款](https://antigravity.google/terms/)及所在组织的规定。源码的 MIT 许可不授予任何 Google 服务访问权。
+
+本软件按现状提供。额度恢复时间和用量归属为估算，实际权益及账号状态以 Google 官方信息为准。项目维护者无法保证账号不受限制。在适用法律允许的范围内，因违规使用或自行修改软件产生的账号限制、服务中断或数据损失等后果，由使用者自行承担。
+
 ## 从源码运行
 
 需要 Apple 芯片、macOS 14 或更高版本，以及带有 Swift 编译器的 Xcode Command Line Tools。请单独安装 [Antigravity 官方 CLI](https://antigravity.google/download/)。构建和模拟测试无需登录，也不需要安装 CLI。
