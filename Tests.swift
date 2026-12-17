@@ -144,6 +144,48 @@ import SwiftUI
   var calls = [[String]]()
   let usage =
     #"{"command":{"data":{"groups":[{"name":"Gemini Models","buckets":[{"window":"weekly","remaining_fraction":0.46},{"window":"5h","remaining_fraction":0.92}]}]}}}"#
+  precondition(QueryRoute.classify("could not verify saved credentials: Post: EOF"))
+  precondition(!QueryRoute.classify("invalid_grant"))
+  let disabled = QueryRoute.environment(
+    settings: ["HTTPSEnable": 0, "HTTPSProxy": "localhost", "HTTPSPort": 8080], base: [:])
+  precondition(disabled.isEmpty)
+  let enabled = QueryRoute.environment(
+    settings: [
+      "HTTPSEnable": 1, "HTTPSProxy": "127.0.0.1", "HTTPSPort": 8080,
+      "ExceptionsList": ["*.example.org"],
+    ], base: [:])
+  precondition(
+    enabled["HTTPS_PROXY"] == "http://127.0.0.1:8080"
+      && enabled["NO_PROXY"]?.contains(".example.org") == true)
+  let socks = QueryRoute.environment(
+    settings: ["SOCKSEnable": 1, "SOCKSProxy": "localhost", "SOCKSPort": 1080], base: [:])
+  precondition(socks["HTTPS_PROXY"] == "socks5://localhost:1080")
+  var attempts = 0
+  let transient = Model(
+    { args in
+      attempts += 1
+      if attempts == 1 { return (QueryRoute.networkFailure, "") }
+      if args == ["usage", "--json"] { return (0, usage) }
+      precondition(args == ["login", "--status"])
+      return (0, "Signed in as alpha@example.org (Google OAuth).")
+    }, persist: false)
+  await transient.update(quotaOnly: true)
+  precondition(
+    attempts == 4 && transient.active == a && !transient.networkUnavailable
+      && transient.profiles.first?.groups.count == 1)
+  var failedCalls = 0
+  let failed = Model(
+    { args in
+      failedCalls += 1
+      precondition(args == ["login", "--status"])
+      return (QueryRoute.networkFailure, "")
+    }, persist: false)
+  failed.profiles = transient.profiles
+  let savedDate = failed.profiles.first?.updated
+  await failed.update(switching: true)
+  precondition(
+    failedCalls == 2 && failed.networkUnavailable && failed.active == nil
+      && failed.note.contains("网络") && failed.profiles.first?.updated == savedDate)
   let model = Model(
     { args in
       calls.append(args)

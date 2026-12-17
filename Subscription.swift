@@ -30,7 +30,7 @@ struct Subscription: Codable {
     "'" + path.replacingOccurrences(of: "'", with: "'\\''") + "'"
   }
 
-  static func lookup(_ cli: URL) -> Subscription? {
+  static func lookup(_ cli: URL, environment: [String: String]) -> Subscription? {
     guard let executable = Bundle.main.executableURL else { return nil }
     let fm = FileManager.default
     let dir = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -59,7 +59,7 @@ struct Subscription: Codable {
     process.executableURL = cli
     process.currentDirectoryURL = fm.temporaryDirectory
     process.arguments = ["--settings", String(decoding: settings, as: UTF8.self)]
-    process.environment = ProcessInfo.processInfo.environment.merging(["TERM": "xterm-256color"]) {
+    process.environment = environment.merging(["TERM": "xterm-256color"]) {
       _, v in v
     }
     process.standardInput = tty

@@ -67,9 +67,12 @@ func official(_ args: [String]) async -> (Int32, String) {
         cont.resume(returning: (-2, ""))
         return
       }
+      let environment = QueryRoute.current()
+      p.environment = environment
       p.executableURL = cli
       if args == ["subscription"], let url = p.executableURL {
-        guard let value = Subscription.lookup(url), let data = try? JSONEncoder().encode(value)
+        guard let value = Subscription.lookup(url, environment: environment),
+          let data = try? JSONEncoder().encode(value)
         else {
           cont.resume(returning: (1, ""))
           return
@@ -80,14 +83,20 @@ func official(_ args: [String]) async -> (Int32, String) {
       p.arguments = args
       p.currentDirectoryURL = URL(fileURLWithPath: NSTemporaryDirectory())
       p.standardInput = FileHandle.nullDevice
-      p.standardError = FileHandle.nullDevice
       let capture = args.count > 1
+      let errors = Pipe()
+      let reader = CLIErrorReader()
+      p.standardError = capture ? errors.fileHandleForWriting : FileHandle.nullDevice
       p.standardOutput = capture ? pipe.fileHandleForWriting : FileHandle.nullDevice
       do { try p.run() } catch {
         cont.resume(returning: (-1, ""))
         return
       }
-      if capture { pipe.fileHandleForWriting.closeFile() }
+      if capture {
+        pipe.fileHandleForWriting.closeFile()
+        errors.fileHandleForWriting.closeFile()
+        reader.start(errors)
+      }
       DispatchQueue.global().asyncAfter(deadline: .now() + (args == ["login"] ? 180 : 30)) {
         if p.isRunning { p.terminate() }
       }
@@ -96,7 +105,15 @@ func official(_ args: [String]) async -> (Int32, String) {
       let data = capture ? pipe.fileHandleForReading.readDataToEndOfFile() : Data()
       p.waitUntilExit()
       if login { LoginCallback.schedule(ports, success: p.terminationStatus == 0) }
-      cont.resume(returning: (p.terminationStatus, String(decoding: data, as: UTF8.self)))
+      let output = String(decoding: data, as: UTF8.self)
+      let network = capture && reader.failed()
+      if capture && p.terminationStatus != 0
+        && (network || p.terminationReason == .uncaughtSignal || QueryRoute.classify(output))
+      {
+        cont.resume(returning: (QueryRoute.networkFailure, ""))
+      } else {
+        cont.resume(returning: (p.terminationStatus, output))
+      }
     }
   }
 }
@@ -173,8 +190,21 @@ func official(_ args: [String]) async -> (Int32, String) {
       UserDefaults.standard.set(try? JSONEncoder().encode(profiles), forKey: "profiles")
     }
   }
+  @Published var networkUnavailable = false
+  private func query(_ arguments: [String]) async -> (Int32, String) {
+    let result = await run(arguments)
+    guard result.0 == QueryRoute.networkFailure else { return result }
+    try? await Task.sleep(nanoseconds: 650_000_000)
+    let retry = await run(arguments)
+    if retry.0 == QueryRoute.networkFailure {
+      networkUnavailable = true
+      note =
+        arguments.first == "login" ? "无法连接 Google 认证服务，请检查网络或软路由。仅显示历史额度。" : "额度服务连接失败，仅显示历史记录。"
+    }
+    return retry
+  }
   func status() async -> String? {
-    let (code, out) = await run(["login", "--status"])
+    let (code, out) = await query(["login", "--status"])
     missingCLI = code == -2
     return code == 0 ? identity(out) : nil
   }
@@ -191,7 +221,12 @@ func official(_ args: [String]) async -> (Int32, String) {
     busy = "正在核对账号…"
     defer { busy = "" }
     defer { if active == nil { ledger.observe(nil) } }
+    networkUnavailable = false
     var current = await status()
+    if networkUnavailable {
+      active = nil
+      return
+    }
     if quotaOnly && current == nil {
       active = nil
       note = "未能核实账号，暂不显示菜单栏额度。"
@@ -220,6 +255,10 @@ func official(_ args: [String]) async -> (Int32, String) {
       busy = "请在浏览器中选择 Google 账号…"
       let code = await run(["login"]).0
       current = await status()
+      if networkUnavailable {
+        active = nil
+        return
+      }
       if code != 0 && current == nil {
         note = "登录未完成，请重新登录 AGY。"
         return
@@ -260,8 +299,16 @@ func official(_ args: [String]) async -> (Int32, String) {
     save()
     if switching && expected != "" && expected != email { note = "登录的账号与所选账号不同，已显示实际账号。" }
     busy = "正在更新额度…"
-    let (code, out) = await run(["usage", "--json"])
+    let (code, out) = await query(["usage", "--json"])
+    if networkUnavailable {
+      active = nil
+      return
+    }
     var confirmed = await status()
+    if networkUnavailable {
+      active = nil
+      return
+    }
     if confirmed == nil && plan != nil { confirmed = await subscription()?.email }
     guard confirmed == email else {
       active = nil
@@ -604,7 +651,9 @@ final class MenuWindow: NSPanel {
     }
     let stamp = profile?.updated.map { " · " + Beijing.display($0) } ?? ""
     let tooltip =
-      "\(model.gaugeGroup.rawValue)\(stamp)\n左 · 每周 \(gauge.week.text)　右 · 5 小时 \(gauge.five.text)\n底部 · Claude/GPT 取较低值\n每周 \(claude.week.text)　5 小时 \(claude.five.text)"
+      model.networkUnavailable
+      ? "网络连接失败 · 打开面板查看历史记录，点击刷新重试"
+      : "\(model.gaugeGroup.rawValue)\(stamp)\n左 · 每周 \(gauge.week.text)　右 · 5 小时 \(gauge.five.text)\n底部 · Claude/GPT 取较低值\n每周 \(claude.week.text)　5 小时 \(claude.five.text)"
     if previousTooltip != tooltip {
       previousTooltip = tooltip
       button.toolTip = tooltip
@@ -650,7 +699,7 @@ final class MenuWindow: NSPanel {
         self.model.ledger.checkpoint()
         if self.model.autoQuota && !self.model.missingCLI && self.model.busy.isEmpty
           && self.model.editing == nil && self.model.target == nil
-          && Date().timeIntervalSince(self.lastPoll) >= 300
+          && Date().timeIntervalSince(self.lastPoll) >= (self.model.networkUnavailable ? 90 : 300)
           && !NSRunningApplication.runningApplications(
             withBundleIdentifier: "com.google.antigravity"
           ).isEmpty
